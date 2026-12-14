@@ -1,3 +1,5 @@
+import { CHRISTMAS, expiredChristmasSession } from "@/lib/catalog/christmas";
+import { christmasEnabled } from "@/lib/catalog/christmas-server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -42,7 +44,7 @@ export async function POST(request: Request) {
 
   const { data: checkoutSession } = await supabase
     .from("checkout_sessions")
-    .select("id, order_id, provider_order_id, email, metadata")
+    .select("id, order_id, provider_order_id, email, metadata, expires_at")
     .eq("id", parsed.data.checkout_session_id)
     .eq("provider", "mercadopago")
     .maybeSingle();
@@ -52,9 +54,10 @@ export async function POST(request: Request) {
   }
 
   const { data: orderCampaign } = await supabase.from("orders")
-    .select("metadata")
+    .select("metadata, payment_status, status")
     .eq("id", checkoutSession.order_id)
     .maybeSingle();
+  if (!orderCampaign) return NextResponse.json({ error: "order_unavailable" }, { status: 409 });
   const orderMetadata = orderCampaign?.metadata && typeof orderCampaign.metadata === "object"
     ? orderCampaign.metadata as Record<string, unknown>
     : {};
@@ -83,12 +86,32 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "provider_order_already_created" }, { status: 409 });
   }
 
-  const amount = centsToMercadoPagoAmount(payment.amount_cents as number);
   const providerIdempotencyKey = `mp-order:${checkoutSession.id}`;
   const checkoutMetadata =
     checkoutSession.metadata && typeof checkoutSession.metadata === "object"
       ? (checkoutSession.metadata as Record<string, unknown>)
       : {};
+  // Only gate a new charge. Provider callbacks for already submitted payments stay authoritative.
+  if (checkoutMetadata.campaign_id === CHRISTMAS.id || orderMetadata.campaign_id === CHRISTMAS.id) {
+    const packs = Number(orderMetadata.pack_quantity);
+    const units = packs * CHRISTMAS.units;
+    const inventoryId = checkoutMetadata.inventory_variant_id;
+    if (checkoutMetadata.campaign_id !== CHRISTMAS.id || orderMetadata.campaign_id !== CHRISTMAS.id ||
+        typeof inventoryId !== "string" || !Number.isInteger(packs) || packs < 1 || packs > 10 ||
+        units !== orderMetadata.physical_units || payment.amount_cents !== packs * CHRISTMAS.priceCents ||
+        orderCampaign.status !== "pending_payment" || orderCampaign.payment_status !== "requires_payment" ||
+        expiredChristmasSession(checkoutSession.expires_at) ||
+        !await christmasEnabled()) {
+      return NextResponse.json({ error: "christmas_unavailable" }, { status: 409 });
+    }
+    const { data: stock } = await supabase.from("inventory").select("stock_on_hand")
+      .eq("variant_id", inventoryId).maybeSingle();
+    if (!Number.isInteger(stock?.stock_on_hand) || stock?.stock_on_hand < units) {
+      return NextResponse.json({ error: "christmas_unavailable" }, { status: 409 });
+    }
+  }
+
+  const amount = centsToMercadoPagoAmount(payment.amount_cents as number);
   const providerRequestSignature = createAttemptSignature({
     amount,
     checkout_session_id: checkoutSession.id,

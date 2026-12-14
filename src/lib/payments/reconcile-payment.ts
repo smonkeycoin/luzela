@@ -230,7 +230,7 @@ export async function reconcileMercadoPagoPayment({
         order_id: order.id, checkout_session_id: context.checkout_session_id,
         anonymous_session_id: context.anonymous_session_id, is_qa: context.is_qa,
         ...context.attribution,
-        metadata: { category: accepted ? "accepted" : String(providerOrder.status || "rejected").slice(0, 60) },
+        metadata: { ...context.campaignTag, category: accepted ? "accepted" : String(providerOrder.status || "rejected").slice(0, 60) },
       });
     } catch { console.warn("commerce_analytics_write_failed", { event: "payment_provider_result" }); }
   }

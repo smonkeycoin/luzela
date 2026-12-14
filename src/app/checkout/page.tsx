@@ -1,3 +1,6 @@
+import { CHRISTMAS } from "@/lib/catalog/christmas";
+import { storefront } from "@/lib/catalog/christmas-server";
+import { Availability } from "@/components/christmas/offer";
 import { CheckoutPromoProvider, CheckoutPromoField, CheckoutPromoTotals, CheckoutQuantitySummary } from '@/components/checkout-promo';
 import { randomUUID } from "crypto";
 import Link from "next/link";
@@ -80,10 +83,10 @@ function OrderSummary({
           {product?.variant.offer_active && product.variant.offer_price_cents ? (
             <div className="mt-3">
               <p className="text-sm font-semibold text-[var(--muted)] line-through">
-                {formatMoney(product.variant.price_cents, product.variant.currency)}
+                {product.variant.analytics_item_id === CHRISTMAS.id && "2 individuales · "}{formatMoney(product.variant.price_cents, product.variant.currency)}
               </p>
               <p className="text-lg font-semibold text-[var(--teal)]">
-                {formatMoney(product.variant.effective_price_cents, product.variant.currency)}
+                {formatMoney(product.variant.effective_price_cents, product.variant.currency)}{product.variant.analytics_item_id === CHRISTMAS.id && " por paquete"}
               </p>
             </div>
           ) : product ? (
@@ -134,13 +137,20 @@ function OrderSummary({
 export default async function CheckoutPage({
   searchParams,
 }: {
-  searchParams: Promise<{ variant?: string; quantity?: string }>;
+  searchParams: Promise<{ variant?: string; quantity?: string; campaign_id?: string }>;
 }) {
-  const { variant, quantity: quantityParam } = await searchParams;
+  const { variant, quantity: quantityParam, campaign_id } = await searchParams;
+  const christmas = campaign_id === CHRISTMAS.id;
+  const campaign = christmas ? await storefront() : null;
+  const preview = campaign?.previewOnly === true;
   const [{ product, error }, shippingPolicy] = await Promise.all([
-    getCheckoutProduct(variant),
+    campaign ? { product: campaign.duo?.variant.id === variant ? campaign.duo : null, error: undefined }
+      : getCheckoutProduct(variant),
     getShippingPolicy(),
   ]);
+  if (christmas && !product) return <main className="min-h-screen">
+    <PublicHeader /><p role="alert" className="mx-auto max-w-xl p-8">{CHRISTMAS.unavailable} <Link className="underline" href="/#tienda">Ver tienda</Link></p>
+  </main>;
   const idempotencyKey = randomUUID();
   const available = (product?.variant.stock_on_hand ?? 0) > 0;
   const friendlyError = getFriendlyError(error);
@@ -152,7 +162,8 @@ export default async function CheckoutPage({
 
   return (
     <main className="min-h-screen bg-[#f7f6f1]">
-      {product && available ? <FunnelCheckoutStart sku={product.variant.sku} productId={product.id} quantity={quantity} valueCents={product.variant.effective_price_cents * quantity} /> : null}
+      {christmas && product && <Availability packs={product.variant.stock_on_hand} />}
+      {product && available ? <FunnelCheckoutStart christmas={christmas} sku={product.variant.sku} productId={product.id} quantity={quantity} valueCents={product.variant.effective_price_cents * quantity} /> : null}
       <PublicHeader />
       <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
         <Link
@@ -163,7 +174,7 @@ export default async function CheckoutPage({
           Volver
         </Link>
 
-        <CheckoutPromoProvider key={product?.variant.id || ""} variant={product?.variant.id || ""} initialQuantity={quantity} acceptManualCartCode>
+        <CheckoutPromoProvider key={christmas ? CHRISTMAS.id + product?.variant.stock_on_hand : product?.variant.id || ""} variant={product?.variant.id || ""} initialQuantity={quantity} christmas={christmas} acceptManualCartCode={!christmas}>
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)]">
           <section className="surface min-w-0 rounded-[8px] p-5 sm:p-7">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--teal)]">
@@ -176,6 +187,12 @@ export default async function CheckoutPage({
               Tus datos se usan únicamente para procesar y entregar tu pedido.
             </p>
 
+            {christmas && <div className="mt-5 text-sm leading-6 text-[var(--teal)]">
+              <strong>{CHRISTMAS.name}</strong>
+              <p>2 unidades por paquete · ${CHRISTMAS.priceCents / 100} MXN · Envío incluido en México.</p>
+              <p>{CHRISTMAS.terms}</p>
+              {preview && <p role="status">Vista previa sin pagos. No introduzcas datos personales.</p>}
+            </div>}
             <div className="mt-6">
               <TrustBar />
             </div>
@@ -212,13 +229,14 @@ export default async function CheckoutPage({
               action="/api/checkout"
               method="post"
               className="mt-8 grid min-w-0 grid-cols-1 gap-4"
-              disabled={!product || !available}
+              disabled={preview || !product || !available}
             >
+              {christmas && <input type="hidden" name="campaign_id" value={CHRISTMAS.id} />}
               <input type="hidden" name="product_variant_id" value={product?.variant.id || ""} />
               <input type="hidden" name="idempotency_key" value={idempotencyKey} />
               <AttributionCheckoutField />
               <label className="grid gap-2 text-sm font-semibold text-[var(--ink)]">
-                Cantidad
+                {christmas ? "Cantidad de paquetes (2 unidades cada uno)" : "Cantidad"}
                 <input
                   className="focus-ring min-w-0 h-12 w-full rounded-[8px] border border-[var(--line)] bg-white px-3 text-sm"
                   name="quantity"
@@ -296,7 +314,7 @@ export default async function CheckoutPage({
                 </label>
                 <label className="grid gap-2 text-sm font-semibold text-[var(--ink)]">
                   Código postal
-                  <input className="focus-ring min-w-0 h-12 rounded-[8px] border border-[var(--line)] bg-white px-3 text-sm" name="postal_code" required disabled={!product || !available} />
+                  <input className="focus-ring min-w-0 h-12 rounded-[8px] border border-[var(--line)] bg-white px-3 text-sm" name="postal_code" pattern={christmas ? "[0-9]{5}" : undefined} required disabled={!product || !available} />
                 </label>
               </div>
               {product && isSummerDropProduct(product) ? (
@@ -304,7 +322,7 @@ export default async function CheckoutPage({
                   SUMMER DROP ya incluye una promoción especial y no acumula otros descuentos.
                 </p>
               ) : <CheckoutPromoField />}
-              <CheckoutSubmitButton disabled={!product || !available} />
+              <CheckoutSubmitButton disabled={preview || !product || !available} />
               <p className="text-xs leading-5 text-[var(--muted)]">
                 Pago seguro. Tus datos bancarios no son almacenados por Luzela.
               </p>

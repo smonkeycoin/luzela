@@ -1,3 +1,4 @@
+import { CHRISTMAS } from "@/lib/catalog/christmas";
 import {
   EMAIL_EVENT_TYPES,
   sendTransactionalEmail,
@@ -100,16 +101,17 @@ export async function sendOrderConfirmedEmail(
   }
 
   const summerDropOrder = (order.metadata?.promotion as { name?: string } | undefined)?.name === "SUMMER_DROP";
+  const christmas = order.metadata?.campaign_id === CHRISTMAS.id;
   const items = (order.order_items || []).map((item) => ({
-    name: summerDropOrder ? "SUMMER DROP · 3 Luzelas · Paga 2. Recibe 3." : item.name,
+    name: christmas ? CHRISTMAS.itemName : summerDropOrder ? "SUMMER DROP · 3 Luzelas · Paga 2. Recibe 3." : item.name,
     quantity: Number(item.quantity || 0),
     unitsPerPack: Number(item.units_per_pack || 1),
     physicalUnits: Number(
       item.physical_units || Number(item.quantity || 0) * Number(item.units_per_pack || 1),
     ),
-    unitPriceCents: summerDropOrder ? SUMMER_DROP.regularPriceCents : Number(item.unit_price_cents || 0),
-    subtotalCents: summerDropOrder
-      ? SUMMER_DROP.regularPriceCents * Number(item.quantity || 0)
+    unitPriceCents: christmas ? CHRISTMAS.referenceCents : summerDropOrder ? SUMMER_DROP.regularPriceCents : Number(item.unit_price_cents || 0),
+    subtotalCents: summerDropOrder || christmas
+      ? (christmas ? CHRISTMAS.referenceCents : SUMMER_DROP.regularPriceCents) * Number(item.quantity || 0)
       : Number(item.subtotal_cents || 0),
   }));
   const shippingPolicy = await getShippingPolicy();
@@ -121,7 +123,7 @@ export async function sendOrderConfirmedEmail(
     subtotalCents: Number(order.subtotal_cents || 0),
     discountCents: Number(order.discount_cents || 0),
     discountCode: order.discount_code,
-    discountLabel: (order.metadata?.promotion as { name?: string } | undefined)?.name === "SUMMER_DROP"
+    discountLabel: christmas ? "Descuento Gift the Glow 2×1" : (order.metadata?.promotion as { name?: string } | undefined)?.name === "SUMMER_DROP"
       ? "Descuento SUMMER DROP"
       : undefined,
     discountPercent: order.discount_value,

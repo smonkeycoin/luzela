@@ -1,3 +1,5 @@
+import { christmasEnabled } from "@/lib/catalog/christmas-server";
+import { CHRISTMAS, expiredChristmasSession } from "@/lib/catalog/christmas";
 import Link from "next/link";
 import { ArrowLeft, ShoppingBag } from "lucide-react";
 
@@ -21,7 +23,7 @@ export default async function CheckoutPaymentPage({
     supabase && checkoutSessionId
       ? await supabase
           .from("checkout_sessions")
-          .select("id, order_id, email")
+          .select("id, order_id, email, expires_at")
           .eq("id", checkoutSessionId)
           .eq("provider", "mercadopago")
           .maybeSingle()
@@ -31,18 +33,21 @@ export default async function CheckoutPaymentPage({
     supabase && checkoutSession?.order_id
       ? await supabase
           .from("orders")
-          .select("id, order_number, subtotal_cents, discount_cents, discount_code, shipping_cents, total_cents, currency, order_items(name, quantity, unit_price_cents, metadata)")
+          .select("id, order_number, metadata, subtotal_cents, discount_cents, discount_code, shipping_cents, total_cents, currency, order_items(name, quantity, unit_price_cents, metadata)")
           .eq("id", checkoutSession.order_id)
           .maybeSingle()
       : { data: null };
 
+  const christmas = order?.metadata?.campaign_id === CHRISTMAS.id;
+  const expired = christmas && (!await christmasEnabled() ||
+    expiredChristmasSession(checkoutSession?.expires_at));
   const totalCents = (order?.total_cents as number | undefined) || 0;
   const currency = (order?.currency as string | undefined) || "mxn";
   const amount = totalCents / 100;
   const email = (checkoutSession?.email as string | undefined) || "";
 
   return (
-    <main className="min-h-screen bg-[#f7f6f1]">
+    <main data-offer={christmas ? CHRISTMAS.id : undefined} className="min-h-screen bg-[#f7f6f1]">
       <PublicHeader />
       <div className="mx-auto max-w-5xl px-4 py-5 sm:px-6">
         <Link
@@ -66,7 +71,8 @@ export default async function CheckoutPaymentPage({
             </p>
 
             <div className="mt-7">
-              {checkoutSession && order ? (
+              {expired ? <p role="alert">{CHRISTMAS.unavailable} <Link className="underline" href="/#tienda">Ver tienda</Link></p>
+                : checkoutSession && order ? (
                 <MercadoPagoCardPayment
                   amount={amount}
                   checkoutSessionId={checkoutSession.id as string}
@@ -112,7 +118,7 @@ export default async function CheckoutPaymentPage({
                 </div>
               ))}
             </div>
-            {order ? <dl className="mt-4 grid gap-3 text-sm"><div className="flex justify-between"><dt>Subtotal</dt><dd>{formatMoney(order.subtotal_cents,currency)}</dd></div>{order.discount_cents>0?<div className="flex justify-between text-[var(--teal)]"><dt>{order.discount_code}</dt><dd>−{formatMoney(order.discount_cents,currency)}</dd></div>:null}<div className="flex justify-between"><dt>Envío</dt><dd>{order.shipping_cents?formatMoney(order.shipping_cents,currency):'Incluido'}</dd></div></dl>:null}
+            {order ? <dl className="mt-4 grid gap-3 text-sm"><div className="flex justify-between"><dt>Subtotal</dt><dd>{formatMoney(order.subtotal_cents,currency)}</dd></div>{order.discount_cents>0?<div className="flex justify-between text-[var(--teal)]"><dt>{christmas ? "Gift the Glow 2×1" : order.discount_code}</dt><dd>−{formatMoney(order.discount_cents,currency)}</dd></div>:null}<div className="flex justify-between"><dt>Envío</dt><dd>{order.shipping_cents?formatMoney(order.shipping_cents,currency):'Incluido'}</dd></div></dl>:null}
             <div className="mt-5 flex justify-between gap-4 text-sm">
               <span className="text-[var(--ink)]">Total</span>
               <span className="font-semibold">

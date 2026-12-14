@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { CHRISTMAS } from "@/lib/catalog/christmas";
 import { formatMoney } from "@/lib/money";
 import { MANUAL_CART_CODE_KEY, readManualCartCode } from "@/lib/collabs/manual-cart-code";
 type Quote = {
@@ -34,12 +35,14 @@ export function CheckoutPromoProvider({
   initialQuantity,
   quantityOverride,
   acceptManualCartCode = false,
+  christmas = false,
 }: {
   children: ReactNode;
   variant: string;
   initialQuantity: number;
   quantityOverride?: number;
   acceptManualCartCode?: boolean;
+  christmas?: boolean;
 }) {
   const [localQuantity, setQuantity] = useState(initialQuantity);
   const quantity = quantityOverride ?? localQuantity;
@@ -57,7 +60,7 @@ export function CheckoutPromoProvider({
       const response = await fetch("/api/promo", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, variant, quantity: qty }),
+        body: JSON.stringify({ code, variant, quantity: qty, campaign_id: christmas ? CHRISTMAS.id : undefined }),
       });
       const data = await response.json();
       if (id !== requestId.current) return;

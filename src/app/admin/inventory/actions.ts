@@ -1,5 +1,7 @@
 "use server";
 
+import { CHRISTMAS } from "@/lib/catalog/christmas";
+import { closeSoldOutChristmas } from "@/lib/catalog/christmas-server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -98,6 +100,8 @@ export async function createInventoryAdjustment(variantId: string, formData: For
   if (stockError) {
     redirect("/admin/inventory?result=error&reason=stock_save");
   }
+
+  if (afterStock < CHRISTMAS.units) await closeSoldOutChristmas(variantId);
 
   await supabase.from("audit_log").insert({
     actor_user_id: adminSession.user.id,

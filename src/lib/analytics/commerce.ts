@@ -1,3 +1,4 @@
+import { christmasMetadata } from "@/lib/catalog/christmas";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 export const CLIENT_EVENTS = [
@@ -79,6 +80,7 @@ export async function orderEventContext(orderId: string) {
     anonymous_session_id: typeof candidate === "string" && /^[0-9a-f-]{36}$/i.test(candidate) ? candidate : null,
     checkout_session_id: session?.id || null,
     is_qa: metadata.analytics_is_qa === true,
+    campaignTag: christmasMetadata(metadata.campaign_id),
     attribution: safeOrderAttribution(attribution as Record<string, unknown> | null),
   };
 }

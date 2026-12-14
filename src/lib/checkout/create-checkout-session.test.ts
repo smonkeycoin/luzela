@@ -1,12 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import preview from "@/components/suncare/preview-catalog.json";
+import { CHRISTMAS } from "@/lib/catalog/christmas";
+import { captureAttribution } from "@/lib/attribution";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  getActiveProducts: vi.fn(),
   createSupabaseAdminClient: vi.fn(),
   getCheckoutProduct: vi.fn(),
   getPaymentProvider: vi.fn(),
   getStripe: vi.fn(),
 }));
 
+vi.mock("@/lib/catalog/get-active-products", () => ({ getActiveProducts: mocks.getActiveProducts }));
 vi.mock("@/lib/catalog/get-checkout-product", () => ({
   getCheckoutProduct: mocks.getCheckoutProduct,
 }));
@@ -181,7 +186,7 @@ function createFakeSupabase(initial?: Partial<Record<string, DbRow[]>>) {
   return {
     db,
     client: {
-      rpc: vi.fn(async (_name: string, _args?: Record<string, unknown>) => ({ data: true as boolean, error: null as null })),
+      rpc: vi.fn(async () => ({ data: true as boolean, error: null as null })),
       from(table: string) {
         if (!db[table]) {
           db[table] = [];
@@ -587,5 +592,95 @@ describe("Summer Drop checkout", () => {
 
     expect(result).toMatchObject({ ok: false, status: 409, error: "summer_drop_unavailable" });
     expect(fake.db.payments).toHaveLength(0);
+  });
+});
+
+describe("Gift the Glow · server authority", () => {
+  const duo = preview.products.find(p => p.variant.sku === CHRISTMAS.sku)!;
+  const input = { ...checkoutInput, campaign_id: CHRISTMAS.id, product_variant_id: duo.variant.id };
+  function backend(enabled = true) {
+    const fake = createFakeSupabase({ app_settings: [{ key: CHRISTMAS.enabledKey, value: enabled }] });
+    mocks.createSupabaseAdminClient.mockReturnValue(fake.client);
+    return fake.db;
+  }
+
+  beforeEach(() => {
+    vi.stubEnv("VERCEL_ENV", "development");
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-27T09:00:00-05:00"));
+    mocks.getPaymentProvider.mockReturnValue("mercadopago");
+    mocks.getCheckoutProduct.mockResolvedValue({ product: duo });
+    mocks.getActiveProducts.mockResolvedValue({ products: preview.products });
+  });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
+
+  it.each([1,2,3])("creates one idempotent MP order for %i packs and ignores client prices", async quantity => {
+    const db = backend();
+    const attribution = captureAttribution(null, { url: "https://www.luzela.mx/?utm_source=whatsapp&utm_medium=direct_message&utm_campaign=gift_the_glow_2026&utm_content=duo" });
+    const payload = { ...input, quantity, price_cents: 1, total_cents: 1, shipping_cents: 80, attribution: JSON.stringify(attribution) };
+    const result = await createCheckoutSession(payload);
+    expect(result.ok).toBe(true);
+    expect(await createCheckoutSession(payload)).toEqual(result);
+    expect(db.orders).toHaveLength(1);
+    expect(db.orders[0]).toMatchObject({
+      subtotal_cents: 91800 * quantity, discount_cents: 45900 * quantity, total_cents: 45900 * quantity,
+      shipping_cents: 0, tax_cents: 0, metadata: { campaign_id: CHRISTMAS.id, physical_units: quantity * 2 },
+    });
+    expect(db.payments).toHaveLength(1);
+    expect(db.payments[0]).toMatchObject({ provider:"mercadopago", amount_cents:45900 * quantity });
+    expect(db.order_items[0]).toMatchObject({ name: CHRISTMAS.itemName, quantity, physical_units: quantity * 2,
+      units_per_pack: 2, unit_price_cents:45900, inventory_variant_id: duo.variant.inventory_variant_id });
+    expect(db.checkout_sessions[0].metadata).toMatchObject({ campaign_id: CHRISTMAS.id, quantity, physical_units: 2 * quantity });
+    expect(db.order_attribution[0]).toMatchObject({ last_touch_source: "whatsapp", last_touch_content: "duo", last_touch_campaign: CHRISTMAS.utm });
+  });
+
+  it("blocks stale requests, wrong SKU, incompatible coupons, bad quantities, uncovered shipping and insufficient stock", async () => {
+    const db = backend();
+    for (const patch of [{quantity:0},{quantity:1.5},{quantity:11},{country:"US"},{postal_code:"0123"}]) {
+      expect((await createCheckoutSession({ ...input,...patch })).ok).toBe(false);
+    }
+    expect(await createCheckoutSession({ ...input, coupon_code:"CHAVOLIN10" })).toMatchObject({ok:false,detail:CHRISTMAS.conflict});
+    mocks.getCheckoutProduct.mockResolvedValueOnce(checkoutProduct);
+    expect((await createCheckoutSession({...input, product_variant_id: checkoutInput.product_variant_id})).ok).toBe(false);
+    for (const units of [0,1,3,5]) {
+      mocks.getActiveProducts.mockResolvedValueOnce({ products: preview.products.map(p=>({...p,variant:{...p.variant,physical_stock_on_hand:units}})) });
+      expect((await createCheckoutSession({ ...input, quantity:Math.floor(units/2)+1 })).ok).toBe(false);
+    }
+    vi.setSystemTime(new Date(CHRISTMAS.endsAt));
+    expect((await createCheckoutSession(input)).ok).toBe(false);
+    expect(db.orders).toHaveLength(0);
+    expect(db.payments).toHaveLength(0);
+  });
+
+  it("leaves the regular duo and historical orders unchanged with the switch off", async () => {
+    const db = backend(false);
+    expect((await createCheckoutSession(input)).ok).toBe(false);
+    expect((await createCheckoutSession({ ...checkoutInput, product_variant_id: duo.variant.id })).ok).toBe(true);
+    expect(db.orders[0]).toMatchObject({ total_cents:76900, discount_cents:0 });
+    expect(db.orders[0].metadata).not.toHaveProperty("campaign_id");
+    expect(duo.variant.price_cents).toBe(76900);
+  });
+});
+
+describe("Gift the Glow · sellout", () => {
+  it("switches off when only one bottle remains and never reopens on a restock", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(CHRISTMAS.startsAt));
+    try {
+      const { closeSoldOutChristmas } = await import("@/lib/catalog/christmas-server");
+      const db = createFakeSupabase({
+        app_settings: [{key: CHRISTMAS.enabledKey, value: true}],
+        inventory: [{variant_id: CHRISTMAS.inventoryId, stock_on_hand: 2}],
+      });
+      mocks.createSupabaseAdminClient.mockReturnValue(db.client);
+      await closeSoldOutChristmas(CHRISTMAS.inventoryId);
+      expect(db.db.app_settings[0].value).toBe(true);
+      db.db.inventory[0].stock_on_hand = 1;
+      await closeSoldOutChristmas(CHRISTMAS.inventoryId);
+      expect(db.db.app_settings[0].value).toBe(false);
+      db.db.inventory[0].stock_on_hand = 8;
+      await closeSoldOutChristmas(CHRISTMAS.inventoryId);
+      expect(db.db.app_settings[0].value).toBe(false);
+    } finally { vi.useRealTimers(); }
   });
 });

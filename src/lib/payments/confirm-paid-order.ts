@@ -1,3 +1,5 @@
+import { closeSoldOutChristmas } from "@/lib/catalog/christmas-server";
+import { christmasMetadata } from "@/lib/catalog/christmas";
 import { sendAdminOrderAlertEmail } from "@/lib/email/send-admin-order-alert";
 import { sendOrderConfirmedEmail } from "@/lib/email/send-order-confirmed";
 import { syncCustomerPaidOrderStats } from "@/lib/customers/sync-customer-stats";
@@ -37,7 +39,7 @@ export async function confirmProviderPaidOrder({
   try {
     const [{ data: paidOrder }, context] = await Promise.all([
       supabase.from("orders")
-        .select("id, payment_status, subtotal_cents, discount_cents, shipping_cents, total_cents, currency, discount_code, metadata, order_items(product_id, sku, quantity, units_per_pack, subtotal_cents)")
+        .select("id, payment_status, subtotal_cents, discount_cents, shipping_cents, total_cents, currency, discount_code, metadata, order_items(product_id, inventory_variant_id, sku, quantity, units_per_pack, subtotal_cents)")
         .eq("id", orderId).single(),
       orderEventContext(orderId),
     ]);
@@ -48,6 +50,7 @@ export async function confirmProviderPaidOrder({
         net_merchandise_cents: item.subtotal_cents,
       }));
       const first = paidOrder.order_items?.[0];
+      if (first?.inventory_variant_id) await closeSoldOutChristmas(first.inventory_variant_id);
       const orderMetadata = paidOrder.metadata && typeof paidOrder.metadata === "object" ? paidOrder.metadata as Record<string, unknown> : {};
       await recordCommerceEvent({
         event_name: "purchase", event_key: `purchase:${orderId}`, order_id: orderId,
@@ -59,6 +62,7 @@ export async function confirmProviderPaidOrder({
         value_cents: Math.max(0, paidOrder.subtotal_cents - paidOrder.discount_cents),
         currency: paidOrder.currency,
         metadata: {
+          ...christmasMetadata(orderMetadata.campaign_id),
           gross_merchandise_cents: paidOrder.subtotal_cents,
           discount_amount_cents: paidOrder.discount_cents,
           net_merchandise_cents: Math.max(0, paidOrder.subtotal_cents - paidOrder.discount_cents),

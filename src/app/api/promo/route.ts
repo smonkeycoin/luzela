@@ -1,9 +1,11 @@
+import { CHRISTMAS } from "@/lib/catalog/christmas";
 import { z } from "zod";
 import { getCheckoutProduct } from "@/lib/catalog/get-checkout-product";
 import { quotePromo } from "@/lib/collabs/quote";
 const schema = z.object({
   code: z.string().trim().min(1).max(64),
   variant: z.uuid(),
+  campaign_id: z.literal(CHRISTMAS.id).optional(),
   quantity: z.number().int().min(1).max(10),
 });
 export async function POST(request: Request) {
@@ -13,6 +15,7 @@ export async function POST(request: Request) {
       { error: "Revisa el código y la cantidad." },
       { status: 400 },
     );
+  if (parsed.data.campaign_id) return Response.json({ error: CHRISTMAS.conflict }, { status: 400 });
   const { product } = await getCheckoutProduct(parsed.data.variant);
   if (!product)
     return Response.json({ error: "Producto no disponible." }, { status: 404 });

@@ -11,6 +11,7 @@ import {
   useState,
   type ComponentProps,
 } from "react";
+import { CHRISTMAS } from "@/lib/catalog/christmas";
 import { trackCommerce } from "@/lib/analytics/client";
 
 type BrickStatus = "loading" | "ready" | "error";
@@ -254,6 +255,7 @@ export function MercadoPagoCardPayment({
             };
 
             if (!response.ok) {
+              if (body.error === "christmas_unavailable") throw new Error(CHRISTMAS.unavailable);
               throw new Error(body.error || "No pudimos procesar el pago.");
             }
 

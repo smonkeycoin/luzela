@@ -7,14 +7,30 @@ import { PublicHeader } from "@/components/public-header";
 import { BottleComposition } from "@/components/suncare/bottle-composition";
 import { CampaignFeature } from "@/components/suncare/campaign";
 import { ProductSelector } from "@/components/suncare/product-selector";
-import { isVisualSuncarePreview } from "@/components/suncare/preview-mode";
-import previewCatalog from "@/components/suncare/preview-catalog.json";
+import { GiftHero, GiftModule } from "@/components/christmas/offer";
+import holiday from "@/components/christmas/offer.module.css";
+import { CHRISTMAS } from "@/lib/catalog/christmas";
+import { storefront } from "@/lib/catalog/christmas-server";
+import type { Metadata } from "next";
 import { isSummerDropProduct } from "@/lib/catalog/summer-drop";
-import { getActiveProducts } from "@/lib/catalog/get-active-products";
 import { getFeatureFlags, getShippingPolicy } from "@/lib/settings";
 import styles from "@/components/suncare/suncare.module.css";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { duo, previewOnly } = await storefront();
+  if (!duo) return {};
+  const title = "LUZELA | Gift the Glow — Christmas 2×1.";
+  const description = CHRISTMAS.subheadline + " Dos LUZELAS SPF 50 por $" + CHRISTMAS.priceCents / 100 + " MXN con envío incluido.";
+  const base = previewOnly && process.env.VERCEL_URL ? "https://" + process.env.VERCEL_URL : "https://www.luzela.mx";
+  const url = base + CHRISTMAS.assets + "/christmas-og.jpg";
+  return { title, description,
+    openGraph: { title, description, url: base, siteName: "LUZELA México", locale: "es_MX", type: "website",
+      images: [{ url, width: 1200, height: 630, alt: CHRISTMAS.name + ". " + CHRISTMAS.terms }] },
+    twitter: { card: "summary_large_image", title, description, images: [url] },
+  };
+}
 
 const reviews = [
   { name: "Marcel", quote: "Excelente producto 🙌" },
@@ -29,9 +45,9 @@ const benefits = [
 ];
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ campaign_preview?: string }> }) {
-  const [catalog, flags, shipping, params] = await Promise.all([getActiveProducts(), getFeatureFlags(), getShippingPolicy(), searchParams]);
-  const previewOnly = isVisualSuncarePreview(process.env.VERCEL_ENV, process.env.NEXT_PUBLIC_SUPABASE_URL);
-  const { products, error } = previewOnly ? { products: previewCatalog.products, error: undefined } : catalog;
+  const [{ products, duo, previewOnly, error }, flags, shipping, params] = await Promise.all([
+    storefront(), getFeatureFlags(), getShippingPolicy(), searchParams,
+  ]);
   const summerDrop = products.find(isSummerDropProduct);
   // A visual concept is separate from authorized server promotions and unavailable in production.
   const campaignConcept = process.env.VERCEL_ENV !== "production" && params.campaign_preview === "buen-fin";
@@ -48,9 +64,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
   ];
   return <main className={styles.home}>
     <a href="#tienda" className={styles.skipLink}>Saltar a la tienda</a>
+    {duo && <div className={holiday.bar}>CHRISTMAS 2×1 — ENVÍO INCLUIDO.</div>}
     <PublicHeader />
-    {previewOnly ? <aside className={styles.previewNotice} aria-label="Preview de diseño">Preview visual · Compras deshabilitadas. Catálogo de referencia del 13 de noviembre de 2026; sin conexión comercial.</aside> : null}
-    <section className={styles.hero} aria-labelledby="hero-title">
+    {previewOnly && !duo ? <aside className={styles.previewNotice} aria-label="Preview de diseño">Preview visual · Compras deshabilitadas. Catálogo de referencia del 13 de noviembre de 2026; sin conexión comercial.</aside> : null}
+    {duo ? <GiftHero duo={duo} /> : <section className={styles.hero} aria-labelledby="hero-title">
       <div className={styles.heroCopy}>
         <p className={styles.eyebrow}><Sun size={15} aria-hidden /> The Suncare Edition</p>
         <h1 id="hero-title">El sol es parte<br />de <em>tu vida.</em></h1>
@@ -67,7 +84,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
         <div className={styles.heroBottle}><BottleComposition eager /></div>
         <span className={styles.heroEdition}>LUZELA / DAILY SUNCARE</span>
       </div>
-    </section>
+    </section>}
+    {previewOnly && duo && <aside className={styles.previewNotice}>Vista previa · Inventario de referencia · Pagos deshabilitados</aside>}
     <div className={styles.trustStrip} aria-label="Características del producto">
       <span><Sun aria-hidden />SPF 50</span><span><Leaf aria-hidden />Protección mineral</span><span><MapPin aria-hidden />Hecho en México</span>
     </div>
@@ -89,7 +107,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
         <p className={styles.editorialNote}>La imagen es editorial. Próximamente, una demostración real de aplicación.</p>
       </div>
     </section>
-    <div className={styles.campaignWrap}>{campaignConcept ? <CampaignFeature concept /> : <CampaignFeature product={summerDrop} previewOnly={previewOnly} />}</div>
+    <div className={styles.campaignWrap}>{duo ? <GiftModule duo={duo} /> : campaignConcept ? <CampaignFeature concept /> : <CampaignFeature product={summerDrop} previewOnly={previewOnly} />}</div>
     <ProductSelector products={products} error={error} previewOnly={previewOnly} />
     {flags.publicReviewsEnabled ? <section id="resenas" className={styles.reviews} aria-labelledby="reviews-title">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>En sus propias palabras</p><h2 id="reviews-title">Lo que dicen de Luzela.</h2></div><p>Pequeños momentos.<br />Experiencias personales.</p></div>

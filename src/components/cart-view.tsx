@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { CHRISTMAS } from "@/lib/catalog/christmas";
+import Image from "next/image";
 import { useEffect } from "react";
 import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 
@@ -17,11 +19,13 @@ import { type CartItem, useCart } from "./cart-store";
 export function CartView({
   products,
   initialItems = [],
+  christmas = false,
 }: {
   products: CatalogProduct[];
   initialItems?: CartItem[];
+  christmas?: boolean;
 }) {
-  const { items, ready, update, remove } = useCart(initialItems);
+  const { items, ready, update, remove } = useCart(initialItems, christmas ? CHRISTMAS.id : undefined);
   const hydratedItems = items
     .map((item) => {
       const product = products.find((candidate) => candidate.variant.id === item.variantId);
@@ -44,9 +48,9 @@ export function CartView({
   useEffect(() => {
     if (hydratedItems.length > 0) trackCommerce("view_cart", {
       value_cents: subtotalCents,
-      metadata: { item_count: hydratedItems.reduce((sum, item) => sum + item.quantity, 0) },
-    }, "view_cart");
-  }, [hydratedItems, subtotalCents]);
+      metadata: { ...(christmas ? { campaign_id: CHRISTMAS.id } : {}), item_count: hydratedItems.reduce((sum, item) => sum + item.quantity, 0) },
+    }, christmas ? "view_cart:" + CHRISTMAS.id : "view_cart");
+  }, [christmas, hydratedItems, subtotalCents]);
 
   if (!ready) {
     return (
@@ -85,16 +89,16 @@ export function CartView({
               key={product.variant.id}
               className="grid gap-5 border border-[var(--line)] bg-[var(--paper)] p-5 sm:grid-cols-[200px_minmax(0,1fr)_120px] sm:items-start"
             >
-              <ProductPackImage
+              {christmas ? <Image alt="Dúo navideño LUZELA" src={CHRISTMAS.assets + "/christmas-product-duo.webp"} width={200} height={200} className="mx-auto max-h-44 w-auto" /> : <ProductPackImage
                 alt={`${product.name} ${product.variant.units_per_pack}X`}
                 context="cart"
                 unitsPerPack={product.variant.units_per_pack}
-              />
-              <div className="grid gap-5">
+              />}
+              <div className="grid min-w-0 gap-5">
                 <div>
                   <h2 className="text-xl font-semibold text-[var(--ink)]">{summerDrop ? "SUMMER DROP" : product.name}</h2>
                   <p className="mt-1 text-sm text-[var(--muted)]">{summerDrop ? "3 Luzelas · Paga 2. Recibe 3." : product.variant.name}</p>
-                  {product.variant.units_per_pack >= 10 ? (
+                  {christmas ? <p className="mt-1 text-sm">{quantity} {quantity === 1 ? "paquete" : "paquetes"} · {quantity * CHRISTMAS.units} unidades</p> : product.variant.units_per_pack >= 10 ? (
                     <p className="mt-1 text-sm font-semibold text-[var(--ink)]">
                       Incluye: {product.variant.units_per_pack} piezas
                     </p>
@@ -106,16 +110,17 @@ export function CartView({
                   {product.variant.offer_active && product.variant.offer_price_cents ? (
                     <div className="mt-3">
                       <p className="text-sm font-semibold text-[var(--muted)] line-through">
-                        {formatMoney(product.variant.price_cents, product.variant.currency)}
+                        {christmas && "2 individuales · "}{formatMoney(product.variant.price_cents, product.variant.currency)}
                       </p>
                       <p className="text-lg font-semibold text-[var(--teal)]">
                         {formatMoney(
                           product.variant.effective_price_cents,
                           product.variant.currency,
-                        )}
+                        )}{christmas && " MXN por paquete"}
                       </p>
                     </div>
                   ) : null}
+                  {christmas && <p className="mt-2 text-xs leading-5">{CHRISTMAS.terms}</p>}
                   <p className={`mt-3 text-sm font-semibold ${available ? "text-[var(--teal)]" : "text-[var(--coral)]"}`}>
                     {product.variant.stock_label}
                   </p>
@@ -177,7 +182,7 @@ export function CartView({
         <h2 className="text-lg font-semibold text-[var(--ink)]">Resumen</h2>
         <dl className="mt-5 grid gap-4 text-sm">
           <div className="flex justify-between gap-4 border-b border-[var(--line)] pb-3">
-            <dt className="text-[var(--muted)]">Packs</dt>
+            <dt className="text-[var(--muted)]">{christmas ? "Paquetes" : "Packs"}</dt>
             <dd className="font-semibold">
               {hydratedItems.reduce((total, item) => total + item.quantity, 0)}
             </dd>
@@ -223,7 +228,7 @@ export function CartView({
           </> : null}
         </dl>
         {canQuoteCart && !summerDrop ? (
-          <CartPromoSummary variant={firstItem.product.variant.id} quantity={firstItem.quantity}
+          <CartPromoSummary christmas={christmas} variant={firstItem.product.variant.id} quantity={firstItem.quantity}
             price={firstItem.product.variant.effective_price_cents} currency={firstItem.product.variant.currency} />
         ) : (
           <>

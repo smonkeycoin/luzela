@@ -1,3 +1,5 @@
+import { verifyChristmasProduct } from "@/lib/catalog/christmas-server";
+import { CHRISTMAS, christmasMetadata } from "@/lib/catalog/christmas";
 import { quotePromo } from '@/lib/collabs/quote';
 import { z } from "zod";
 
@@ -27,6 +29,7 @@ const checkoutInputSchema = z.object({
   postal_code: z.string().trim().min(4),
   country: z.string().trim().length(2).default("MX"),
   product_variant_id: z.uuid(),
+  campaign_id: z.literal(CHRISTMAS.id).optional(),
   quantity: z.number().int().positive().max(10).default(1),
   coupon_code: z.string().trim().max(64).optional(),
   idempotency_key: z.uuid(),
@@ -85,20 +88,32 @@ export async function createCheckoutSession(input: CheckoutInput): Promise<Check
   }
 
   const payload = parsed.data;
-  const attributionSnapshot = toOrderAttributionSnapshot(
-    parseAttributionPayload(payload.attribution),
-  );
-  const { product, error: productError } = await getCheckoutProduct(
+  const attribution = parseAttributionPayload(payload.attribution);
+  const attributionSnapshot = toOrderAttributionSnapshot(attribution);
+  const { product: baseProduct, error: productError } = await getCheckoutProduct(
     payload.product_variant_id,
   );
 
-  if (productError || !product) {
+  if (productError || !baseProduct) {
     return {
       ok: false,
       status: 404,
       error: "product_unavailable",
       detail: productError || "Product is unavailable.",
     };
+  }
+
+  const christmas = payload.campaign_id === CHRISTMAS.id;
+  const campaignTag = christmasMetadata(payload.campaign_id);
+  if (christmas && payload.coupon_code) {
+    return { ok: false, status: 400, error: "invalid_promo", detail: CHRISTMAS.conflict };
+  }
+  if (christmas && (payload.country !== CHRISTMAS.shippingCountry || !/^\d{5}$/.test(payload.postal_code))) {
+    return { ok: false, status: 400, error: "shipping_unavailable", detail: "El envío incluido requiere un código postal de México de cinco dígitos." };
+  }
+  const product = christmas ? await verifyChristmasProduct(baseProduct, payload.quantity) : baseProduct;
+  if (!product || (christmas && paymentProvider !== "mercadopago")) {
+    return { ok: false, status: 409, error: "christmas_unavailable", detail: CHRISTMAS.unavailable };
   }
 
   const summerDrop = isSummerDropProduct(product);
@@ -146,18 +161,20 @@ export async function createCheckoutSession(input: CheckoutInput): Promise<Check
 
   const shippingCents = await getShippingCents(product.free_shipping);
   const effectivePriceCents = summerDrop ? SUMMER_DROP.priceCents : product.variant.effective_price_cents;
-  const subtotalCents = (summerDrop ? SUMMER_DROP.regularPriceCents : effectivePriceCents) * payload.quantity;
+  const grossPriceCents = christmas ? CHRISTMAS.referenceCents : summerDrop ? SUMMER_DROP.regularPriceCents : effectivePriceCents;
+  const subtotalCents = grossPriceCents * payload.quantity;
   const promoResult = payload.coupon_code && !summerDrop ? await quotePromo(payload.coupon_code, product, payload.quantity, payload.email) : null;
   if (promoResult && !promoResult.ok) return {ok:false,status:400,error:'invalid_promo',detail:promoResult.error};
   const appliedPromo = promoResult?.ok ? promoResult : null;
   // Referral/UTM remains analytics context; only a validated manual coupon assigns a collaborator.
   const collab = appliedPromo?.collab || null;
   const reason = collab ? "coupon" : null;
-  const discountCents = appliedPromo?.discountCents || (summerDrop ? SUMMER_DROP.discountCents * payload.quantity : 0);
+  const discountCents = appliedPromo?.discountCents ?? (grossPriceCents - effectivePriceCents) * payload.quantity;
   const taxCents = 0;
   const totalCents = subtotalCents - discountCents + shippingCents + taxCents;
   const appUrl = getAppUrl();
   const attemptSignature = createAttemptSignature({
+    ...campaignTag,
     address_line1: payload.address_line1,
     city: payload.city,
     country: payload.country,
@@ -254,6 +271,16 @@ export async function createCheckoutSession(input: CheckoutInput): Promise<Check
       tax_cents: taxCents,
       total_cents: totalCents,
       metadata: {
+        ...campaignTag,
+        ...(christmas ? {
+          ...(attribution?.collab_touch ? { referral_touch: attribution.collab_touch } : {}),
+          promotion: {
+            name: CHRISTMAS.name, reference: "2 × LUZELA 1X",
+            gross_merchandise_cents: subtotalCents, discount_amount_cents: discountCents,
+            net_merchandise_cents: totalCents, pack_quantity: payload.quantity,
+            physical_units: physicalUnitsRequired, shipping_collected_cents: shippingCents,
+          },
+        } : {}),
         checkout_idempotency_key: payload.idempotency_key,
         product_slug: product.slug,
         checkout_variant_id: product.variant.id,
@@ -304,13 +331,14 @@ export async function createCheckoutSession(input: CheckoutInput): Promise<Check
     variant_id: product.variant.id,
     inventory_variant_id: product.variant.inventory_variant_id,
     sku: product.variant.sku,
-    name: `${product.name} - ${product.variant.name}`,
+    name: christmas ? CHRISTMAS.itemName : `${product.name} - ${product.variant.name}`,
     quantity: payload.quantity,
     units_per_pack: product.variant.units_per_pack,
     physical_units: physicalUnitsRequired,
     unit_price_cents: effectivePriceCents,
     subtotal_cents: effectivePriceCents * payload.quantity,
     metadata: {
+      ...campaignTag,
       analytics_item_id: product.variant.analytics_item_id,
       pack_quantity: payload.quantity,
       units_per_pack: product.variant.units_per_pack,
@@ -388,10 +416,12 @@ export async function createCheckoutSession(input: CheckoutInput): Promise<Check
         order_id: order.id,
         provider: "mercadopago",
         status: "payment_started",
+        ...(christmas ? { expires_at: CHRISTMAS.endsAt } : {}),
         email: payload.email,
         phone: payload.phone,
         idempotency_key: payload.idempotency_key,
         metadata: {
+          ...campaignTag,
           variant_id: product.variant.id,
           quantity: payload.quantity,
           units_per_pack: product.variant.units_per_pack,
@@ -406,7 +436,7 @@ export async function createCheckoutSession(input: CheckoutInput): Promise<Check
       .select("id")
       .single();
 
-  if (checkoutError || !checkoutSession) {
+    if (checkoutError || !checkoutSession) {
       await releaseSummerDropClaim();
       return dbError("checkout_session_create_failed", checkoutError?.message);
     }
@@ -595,6 +625,7 @@ async function reserveCheckoutAttempt({
       phone: payload.phone,
       idempotency_key: payload.idempotency_key,
       metadata: {
+        ...christmasMetadata(payload.campaign_id),
         attempt_signature: attemptSignature,
         variant_id: payload.product_variant_id,
         quantity: payload.quantity,

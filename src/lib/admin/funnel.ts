@@ -1,3 +1,4 @@
+import { CHRISTMAS } from "@/lib/catalog/christmas";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 type Row = {
@@ -17,6 +18,7 @@ function group(row: Row) {
   if (row.ref === "chavolines" || row.campaign === "luzela_x_chavolines" || String(row.metadata?.coupon || "").toUpperCase() === "CHAVOLIN10") return "Chavolines";
   const source = (row.source || "unknown").toLowerCase();
   if (source.includes("instagram") || source === "elmundoenpareja") return "Instagram";
+  if (source.includes("whatsapp")) return "WhatsApp";
   if (source.includes("google")) return "Google";
   if (source.includes("facebook") || source === "meta") return "Facebook";
   if (source === "direct") return "Directo";
@@ -71,20 +73,25 @@ export async function getSummerDropPaidSummary() {
   return { paid_packs, physical_units, gross_cents, discount_cents, net_cents: gross_cents - discount_cents, error: null };
 }
 
-export function summarizeFunnel(rows: Row[]) {
+export function summarizeFunnel(rows: Row[], holiday = false) {
   const distinct = (events: Row[], type: string) => new Set(events.filter((row) => row.event_name === type)
-    .map((row) => row.anonymous_session_id || row.order_id).filter(Boolean)).size;
-  const steps = FUNNEL_STEPS.map(([name, label]) => ({ name, label, count: distinct(rows, name) }));
-  const sourceGroups = ["Instagram", "Chavolines", "Directo", "Google", "Facebook", "Otro / desconocido"];
+    .map((row) => type === "purchase" ? row.order_id : row.anonymous_session_id || row.order_id).filter(Boolean)).size;
+  const countSessions = (events: Row[]) => holiday
+    ? new Set(events.map(row => row.anonymous_session_id).filter(Boolean)).size
+    : distinct(events, "session_started");
+  const steps = FUNNEL_STEPS.map(([name, label]) => ({ name, label,
+    count: name === "session_started" ? countSessions(rows) : distinct(rows, name) }));
+  const sourceGroups = ["Instagram", "WhatsApp", "Chavolines", "Directo", "Google", "Facebook", "Otro / desconocido"];
   const sources = sourceGroups.map((name) => {
     const events = rows.filter((row) => group(row) === name);
-    return { name, sessions: distinct(events, "session_started"), atc: distinct(events, "add_to_cart"),
+    return { name, sessions: countSessions(events), atc: distinct(events, "add_to_cart"),
       checkout: distinct(events, "begin_checkout"), purchases: distinct(events, "purchase"),
       netCents: events.filter((row) => row.event_name === "purchase").reduce((n, row) => n + (row.value_cents || 0), 0) };
   }).filter((source) => source.sessions || source.atc || source.checkout || source.purchases);
-  const products = ["SUMMER 1X", "SUMMER 2X", "SUMMER 3X"].map((label, i) => {
+  const products = ["SUMMER 1X", "SUMMER 2X", "SUMMER 3X", CHRISTMAS.name].map((label, i) => {
     const suffix = `${i + 1}x`;
-    const events = rows.filter((row) => row.product_sku?.toLowerCase().includes(suffix));
+    const events = rows.filter((row) => row.metadata?.campaign_id === CHRISTMAS.id
+      ? label === CHRISTMAS.name : label !== CHRISTMAS.name && row.product_sku?.toLowerCase().includes(suffix));
     const buys = events.filter((row) => row.event_name === "purchase");
     return { label, views: distinct(events, "view_product"), atc: distinct(events, "add_to_cart"),
       checkouts: distinct(events, "checkout_created"), purchases: buys.length,
@@ -106,4 +113,19 @@ export function summarizeFunnel(rows: Row[]) {
     netCents: campaignRows.filter((row) => row.event_name === "purchase").reduce((n, row) => n + (row.value_cents || 0), 0),
   };
   return { steps, sources, products, summerDrop };
+}
+
+export function summarizeChristmas(rows: Row[]) {
+  const events = rows.filter(row => row.metadata?.campaign_id === CHRISTMAS.id);
+  const sales = events.filter(row => row.event_name === "purchase" && row.order_id);
+  const sessions = new Set(events.map(row => row.anonymous_session_id).filter(Boolean));
+  const converted = new Set(sales.map(row => row.anonymous_session_id).filter(Boolean));
+  const totals = sales.reduce((sum, sale) => ({
+    packs: sum.packs + Number(sale.quantity || 0),
+    units: sum.units + Number(sale.quantity || 0) * CHRISTMAS.units,
+    revenue: sum.revenue + Number(sale.value_cents || 0),
+    discounts: sum.discounts + Number(sale.metadata?.discount_amount_cents || 0),
+  }), { packs: 0, units: 0, revenue: 0, discounts: 0 });
+  return { events, ...totals, sessions: sessions.size,
+    conversion: sessions.size ? (100 * converted.size / sessions.size).toFixed(2) + "%" : "—" };
 }

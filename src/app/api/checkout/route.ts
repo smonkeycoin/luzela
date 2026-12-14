@@ -1,3 +1,4 @@
+import { CHRISTMAS, christmasMetadata } from "@/lib/catalog/christmas";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -16,6 +17,7 @@ const checkoutRequestSchema = z.object({
   postal_code: z.string().trim().min(4),
   country: z.string().trim().length(2).default("MX"),
   product_variant_id: z.uuid(),
+  campaign_id: z.literal(CHRISTMAS.id).optional(),
   quantity: z.coerce.number().int().positive().max(10).default(1),
   coupon_code: z.string().trim().max(64).optional(),
   idempotency_key: z.uuid(),
@@ -84,7 +86,7 @@ export async function POST(request: Request) {
           quantity: item?.quantity || null, value_cents: item?.subtotal_cents || null,
           is_qa: isQa, ...safeOrderAttribution(attribution as Record<string, unknown> | null),
           ...(orderMetadata.campaign === "summer_drop" ? { campaign: "summer_drop", ref: "summerdrop" } : {}),
-          metadata: { coupon: order?.discount_code || null, attribution_reason: typeof orderMetadata.collab_attribution_reason === "string" ? orderMetadata.collab_attribution_reason.slice(0, 40) : null,
+          metadata: { ...christmasMetadata(orderMetadata.campaign_id), coupon: order?.discount_code || null, attribution_reason: typeof orderMetadata.collab_attribution_reason === "string" ? orderMetadata.collab_attribution_reason.slice(0, 40) : null,
             ...(orderMetadata.collab_attribution ? { collab_attribution: orderMetadata.collab_attribution } : {}) } });
       }
     }

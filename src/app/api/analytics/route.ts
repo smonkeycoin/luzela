@@ -1,3 +1,4 @@
+import { CHRISTMAS } from "@/lib/catalog/christmas";
 import { z } from "zod";
 import { CLIENT_EVENTS, recordCommerceEvent } from "@/lib/analytics/commerce";
 
@@ -16,7 +17,7 @@ const schema = z.strictObject({
   referrer_domain: z.string().max(160).regex(/^[a-z0-9.-]*$/i).optional(),
   landing_path: z.enum(["/", "/cart", "/checkout", "/checkout/payment", "/checkout/success", "/chavolines", "/summer-drop", "/other"]).optional(),
   is_qa: z.boolean().optional(),
-  metadata: z.strictObject({ item_count: z.number().int().min(0).max(100).optional() }).optional(),
+  metadata: z.strictObject({ campaign_id: z.literal(CHRISTMAS.id).optional(), item_count: z.number().int().min(0).max(100).optional() }).optional(),
 });
 
 const requests = new Map<string, { count: number; until: number }>();

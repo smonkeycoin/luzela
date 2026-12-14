@@ -1,12 +1,13 @@
 "use client";
 
+import { CHRISTMAS } from "@/lib/catalog/christmas";
 import { ATTRIBUTION_STORAGE_KEY, parseAttributionPayload } from "@/lib/attribution";
 import type { CommerceEventName } from "./commerce";
 
 const SESSION_KEY = "luzela_funnel_session_v1";
 const QA_KEY = "luzela_funnel_qa_v1";
 const SESSION_LENGTH = 30 * 60 * 1000;
-type Detail = { product_id?: string; product_sku?: string; quantity?: number; value_cents?: number; campaign?: string; ref?: string; metadata?: { item_count?: number } };
+type Detail = { product_id?: string; product_sku?: string; quantity?: number; value_cents?: number; campaign?: string; ref?: string; metadata?: { item_count?: number; campaign_id?: string } };
 const safePath = () => ["/", "/cart", "/checkout", "/checkout/payment", "/checkout/success", "/chavolines", "/summer-drop"].includes(location.pathname)
   ? location.pathname : "/other";
 
@@ -67,8 +68,13 @@ export function trackCommerce(event_name: CommerceEventName, detail: Detail = {}
       : payload.product_sku === "LUZ-SUMMER-3X"
       ? { campaign: "summer_drop", ref: "summerdrop" }
       : {};
+    const isChristmas = payload.metadata?.campaign_id === CHRISTMAS.id ||
+      (["session_started", "view_home", "payment_page_viewed", "payment_submitted"].includes(name) &&
+        (document.querySelector("[data-offer]")?.getAttribute("data-offer") === CHRISTMAS.id ||
+          new URLSearchParams(location.search).get("campaign_id") === CHRISTMAS.id));
     const body = JSON.stringify({ event_name: name, anonymous_session_id: id,
-      ...(key ? { event_key: `${id}:${key}` } : {}), ...payload, ...attribution(), ...campaignAttribution, is_qa: isAnalyticsQa(), currency: "mxn" });
+      ...(key ? { event_key: `${id}:${key}` } : {}), ...payload, ...attribution(), ...campaignAttribution,
+      ...(isChristmas ? { metadata: { ...payload.metadata, campaign_id: CHRISTMAS.id } } : {}), is_qa: isAnalyticsQa(), currency: "mxn" });
     try {
       if (navigator.sendBeacon) {
         navigator.sendBeacon("/api/analytics", new Blob([body], { type: "application/json" }));

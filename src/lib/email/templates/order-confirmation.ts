@@ -1,3 +1,4 @@
+import { CHRISTMAS } from "@/lib/catalog/christmas";
 import { formatMoney } from "@/lib/money";
 
 import {
@@ -46,7 +47,7 @@ export function renderOrderConfirmationEmail(data: OrderConfirmationEmailData): 
   const itemsText = data.items
     .map(
       (item) =>
-        `${item.name} - ${item.physicalUnits} Luzela${item.physicalUnits === 1 ? "" : "s"} - ${formatMoney(
+        `${item.name}${item.name === CHRISTMAS.itemName ? " · 2 unidades por paquete" : ""} - ${item.physicalUnits} Luzela${item.physicalUnits === 1 ? "" : "s"} - ${formatMoney(
           item.subtotalCents,
           data.currency,
         )}`,
@@ -77,7 +78,7 @@ export function renderOrderConfirmationEmail(data: OrderConfirmationEmailData): 
           (item) => `
             <div style="padding:14px 0;border-top:1px solid #e7ded2;">
               <p style="margin:0;font-size:15px;line-height:1.5;color:#171310;font-weight:700;">${escapeHtml(item.name)}</p>
-              <p style="margin:4px 0 0;font-size:13px;line-height:1.6;color:#716a63;">${item.quantity} pack · ${item.physicalUnits >= 10 ? `Incluye: ${item.physicalUnits} piezas` : `${item.physicalUnits} Luzela${item.physicalUnits === 1 ? "" : "s"}`} · ${formatMoney(item.unitPriceCents, data.currency)} por pack</p>
+              <p style="margin:4px 0 0;font-size:13px;line-height:1.6;color:#716a63;">${item.quantity} ${item.name === CHRISTMAS.itemName ? (item.quantity === 1 ? "paquete" : "paquetes") + " de 2 unidades (valor individual combinado)" : "pack"} · ${item.physicalUnits >= 10 ? `Incluye: ${item.physicalUnits} piezas` : `${item.physicalUnits} Luzela${item.physicalUnits === 1 ? "" : "s"}`} · ${formatMoney(item.unitPriceCents, data.currency)} por pack</p>
               <p style="margin:6px 0 0;font-size:15px;color:#171310;font-weight:700;">${formatMoney(item.subtotalCents, data.currency)}</p>
             </div>
           `,
