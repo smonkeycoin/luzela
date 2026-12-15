@@ -26,7 +26,10 @@ export const storefront = cache(async () => {
     previewOnly ? { products: preview.products, error: undefined } : getActiveProducts(),
     previewOnly ? process.env.LUZELA_XMAS_PREVIEW !== "off" : christmasEnabled(),
   ]);
-  return { ...catalog, previewOnly, duo: christmasDuo(catalog.products, enabled) };
+  // Keep the single in the source catalog for the reference price and stock checks.
+  const duo = christmasDuo(catalog.products, enabled);
+  const products = duo ? catalog.products.filter(p => p.variant.sku !== CHRISTMAS.singleSku) : catalog.products;
+  return { ...catalog, products, previewOnly, duo };
 });
 
 // No preview fixtures on the mutation path.

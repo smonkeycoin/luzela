@@ -13,7 +13,7 @@ import { BottleComposition } from "./bottle-composition";
 import { CampaignPrice } from "./campaign";
 import styles from "./suncare.module.css";
 
-export function ProductSelector({ products, error, previewOnly = false }: { products: CatalogProduct[]; error?: string; previewOnly?: boolean }) {
+export function ProductSelector({ products, error, previewOnly = false, otherPacks = false }: { otherPacks?: boolean; products: CatalogProduct[]; error?: string; previewOnly?: boolean }) {
   const sorted = [...products].sort((a, b) => a.variant.units_per_pack - b.variant.units_per_pack || a.sort_order - b.sort_order);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = sorted.find(p => p.variant.id === selectedId) || sorted[0];
@@ -33,10 +33,11 @@ export function ProductSelector({ products, error, previewOnly = false }: { prod
   return <section id="tienda" className={styles.shop} aria-labelledby="shop-title">
     <div className={styles.sectionHeading} ref={heading}>
       <div><p className={styles.eyebrow}>Tu próxima rutina empieza aquí</p><h2 id="shop-title">Elige tu Luzela.</h2></div>
-      <p>Una para ti. Dos para compartir.<br />Tres para que no falte.</p>
+      {otherPacks ? <p>Estas presentaciones se venden por separado del dúo navideño.</p> :
+        <p>Una para ti. Dos para compartir.<br />Tres para que no falte.</p>}
     </div>
     {!selected ? <p role="status" className={styles.emptyState}>{error ? "No pudimos cargar el catálogo en este momento." : "El catálogo no está disponible por el momento."} <Link href="/?retry=catalog#tienda" prefetch={false}>Volver a intentar</Link></p> : <>
-      <fieldset className={styles.packOptions}>
+      <fieldset className={styles.packOptions} style={otherPacks ? { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" } : undefined}>
         <legend className="sr-only">Selecciona tu presentación</legend>
         {sorted.map(product => <label key={product.variant.id} className={styles.packOption} data-selected={selected.variant.id === product.variant.id}>
           <input type="radio" name="luzela-presentation" value={product.variant.id} checked={selected.variant.id === product.variant.id}

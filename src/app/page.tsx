@@ -44,10 +44,11 @@ const benefits = [
   { title: "Todos los días cuentan", image: "sunlight-shadows", text: "De la ciudad al mar: lleva tu Luzela contigo y consulta las indicaciones de aplicación y reaplicación de su etiqueta.", note: "03 / Tu rutina" },
 ];
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ campaign_preview?: string }> }) {
+export default async function Home({ searchParams }: { searchParams: Promise<{ campaign_preview?: string; catalog?: string }> }) {
   const [{ products, duo, previewOnly, error }, flags, shipping, params] = await Promise.all([
     storefront(), getFeatureFlags(), getShippingPolicy(), searchParams,
   ]);
+  const showPacks = !duo || params.catalog === "regular";
   const summerDrop = products.find(isSummerDropProduct);
   // A visual concept is separate from authorized server promotions and unavailable in production.
   const campaignConcept = process.env.VERCEL_ENV !== "production" && params.campaign_preview === "buen-fin";
@@ -55,7 +56,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
     { question: "¿Qué es un filtro solar mineral?", answer: "Es una protección solar formulada con filtros minerales. LUZELA se identifica en su envase como filtro solar mineral SPF 50. Consulta el etiquetado para conocer la fórmula y sus indicaciones." },
     { question: "¿Cómo se aplica?", answer: "Sigue las instrucciones del envase de tu LUZELA. La imagen de aplicación de esta página es una representación editorial, no una demostración del acabado real del producto." },
     { question: "¿Cada cuánto se reaplica?", answer: "Consulta el intervalo y las condiciones de reaplicación indicados en la etiqueta de tu producto. Si necesitas confirmar una indicación, contáctanos antes de usarlo." },
-    { question: "¿Qué presentación me conviene?", answer: "1X contiene una pieza, 2X contiene dos y 3X contiene tres. El selector muestra el precio total, el precio por pieza y la disponibilidad actual para que elijas según tu rutina." },
+    { question: "¿Qué presentación me conviene?", answer: duo ? "Gift the Glow incluye dos botellas de LUZELA SPF 50 por $459 MXN en total, con envío incluido. No es acumulable con otros descuentos." : "1X contiene una pieza, 2X contiene dos y 3X contiene tres. El selector muestra el precio total, el precio por pieza y la disponibilidad actual para que elijas según tu rutina." },
     { question: "¿Cuánto cuesta el envío?", answer: "Cuando tu presentación incluye envío, lo verás indicado junto al botón de compra. Revisa el costo y el total de tu pedido en el checkout antes de continuar.", href: "/shipping", label: "Consultar envíos" },
     { question: "¿Qué métodos de pago aceptan?", answer: "El pago se procesa con Mercado Pago. Los métodos disponibles para tu compra se muestran en el checkout según la integración activa." },
     { question: "¿Necesito cuenta de Mercado Pago?", answer: "No necesitas una cuenta de Mercado Pago para pagar con tarjeta. Puedes completar el pago desde el formulario integrado en la tienda." },
@@ -107,8 +108,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
         <p className={styles.editorialNote}>La imagen es editorial. Próximamente, una demostración real de aplicación.</p>
       </div>
     </section>
-    <div className={styles.campaignWrap}>{duo ? <GiftModule duo={duo} /> : campaignConcept ? <CampaignFeature concept /> : <CampaignFeature product={summerDrop} previewOnly={previewOnly} />}</div>
-    <ProductSelector products={products} error={error} previewOnly={previewOnly} />
+    <div id={showPacks ? undefined : "tienda"} className={styles.campaignWrap}>{duo ? <GiftModule duo={duo} /> : campaignConcept ? <CampaignFeature concept /> : <CampaignFeature product={summerDrop} previewOnly={previewOnly} />}</div>
+    {showPacks ? <ProductSelector products={products} error={error} previewOnly={previewOnly} otherPacks={!!duo} /> :
+      <div className="py-6 text-center">
+        <Link className={styles.textLink} href="/?catalog=regular#tienda" prefetch={false}>Ver otras presentaciones <ArrowRight size={17} aria-hidden /></Link>
+      </div>}
     {flags.publicReviewsEnabled ? <section id="resenas" className={styles.reviews} aria-labelledby="reviews-title">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>En sus propias palabras</p><h2 id="reviews-title">Lo que dicen de Luzela.</h2></div><p>Pequeños momentos.<br />Experiencias personales.</p></div>
       <div className={styles.reviewGrid}>{reviews.map(review => <figure key={review.name}><span className={styles.quoteMark} aria-hidden>“</span><blockquote>{review.quote}</blockquote><figcaption>— {review.name}</figcaption></figure>)}</div>

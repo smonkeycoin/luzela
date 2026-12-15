@@ -1,3 +1,5 @@
+import { CHRISTMAS } from "./christmas";
+import { storefront } from "./christmas-server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabasePublicClient } from "@/lib/supabase/public";
 import { getAppSettings, getPublicStockLabel } from "@/lib/settings";
@@ -120,6 +122,10 @@ export async function getCheckoutProduct(variantId?: string): Promise<{
     })
   ) {
     return { product: null, error: "Producto no encontrado o inactivo." };
+  }
+
+  if (row.sku === CHRISTMAS.singleSku && (await storefront()).duo) {
+    return { product: null, error: "La presentación individual no está disponible durante Gift the Glow." };
   }
 
   const component = getPrimaryBundleComponent(row.bundle_components);
